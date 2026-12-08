@@ -38,7 +38,7 @@ jobs:
         env:
           PYTHONPATH: '.;native'
         run: |
-          python -m pip install -q pefile
+          python -m pip install -q pefile Pillow
           python -m unittest discover -s tests -p "test_moments_*.py" -v
 
       - name: Upload compiled text_bridge.dll
