@@ -145,6 +145,16 @@ static void test_reply_comment_lookup_and_retain() {
     cfg.action = 1;
     cfg.content[0] = '\0';
     assert(!wxbot_sns_interaction::validate(&cfg));
+    cfg.reply_comment_id = 0;
+    assert(wxbot_sns_interaction::validate(&cfg));
+
+    // Profile 4 (4.2.0.12) SNS address map covers Like, Comment, and Validate.
+    const LONG saved_profile = InterlockedExchange(&core_profile_id, 4);
+    assert(core_sns_address(0x10000000ULL, 0x30640f0) == 0x10000000ULL + 0x31289a0);
+    assert(core_sns_address(0x10000000ULL, 0x3065ac0) == 0x10000000ULL + 0x312a370);
+    assert(core_sns_address(0x10000000ULL, 0x43b1800) == 0x10000000ULL + 0x44731b0);
+    assert(core_sns_address(0x10000000ULL, 0x5737070) == 0);
+    InterlockedExchange(&core_profile_id, saved_profile);
 }
 
 int main() {

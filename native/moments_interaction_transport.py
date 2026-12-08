@@ -16,6 +16,7 @@ else:
 _NAMES = {name: ('WxMomentsInteraction' + name).encode() for name in ('Start', 'Poll', 'Cancel', 'Close')}
 _CAPABILITY = b'WxMomentsInteractionCapabilities'
 _REPLY_CAPABILITY = b'WxMomentsReplyCommentCapability'
+_LIKE_42_CAPABILITY = b'WxMomentsLike42Capability'
 _COMMENT_NAMES = {name: ('WxMomentsComment' + name).encode() for name in ('Start', 'Poll', 'Cancel', 'Close')}
 _TERMINAL = {5, 6, 7, 8, 11, 12, 13}
 _PREFLIGHT = {50, 87, 170, 1306}
@@ -65,6 +66,14 @@ def reply_comment_capability(bridge_path=TEXT_DLL):
     try:
         exports, _ = _exports(bridge_path)
         return _REPLY_CAPABILITY in exports
+    except (OSError, ValueError):
+        return False
+
+
+def like_42_capability(bridge_path=TEXT_DLL):
+    try:
+        exports, _ = _exports(bridge_path)
+        return _LIKE_42_CAPABILITY in exports
     except (OSError, ValueError):
         return False
 
@@ -163,7 +172,9 @@ def interact_moments(pid, account, payload, *, bridge_path=TEXT_DLL, timeout=90)
         return {'status': 'failed', 'phase': 'preflight', 'unload_blocked': False}
     modern = profile.version == '4.2.0.12'
     names = _COMMENT_NAMES if modern else _NAMES
-    if (modern and (payload.get('action') != 'comment' or not comment_capability(bridge_path)) or
+    if (modern and (
+            not comment_capability(bridge_path) or
+            (payload.get('action') == 'like' and not like_42_capability(bridge_path))) or
             not modern and not interaction_capability(bridge_path) or
             cfg.reply_comment_id and not reply_comment_capability(bridge_path)):
         return {'status': 'failed', 'phase': 'preflight', 'unload_blocked': False}

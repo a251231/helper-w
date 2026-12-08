@@ -233,8 +233,9 @@ static uintptr_t core_address(uintptr_t base, uintptr_t legacy) {
 static uintptr_t core_sns_address(uintptr_t base, uintptr_t rva) {
     if (!base) return 0;
     const LONG profile = InterlockedCompareExchange(&core_profile_id, 0, 0);
-    // 4.2 comment adapter uses an owned item from the verified first-page query.
+    // 4.2 interaction adapter uses an owned item from the verified first-page query.
     if (profile == 4) {
+        if (rva == 0x30640f0) return base + 0x31289a0;
         if (rva == 0x3065ac0) return base + 0x312a370;
         if (rva == 0x43b1800) return base + 0x44731b0;
         return 0;

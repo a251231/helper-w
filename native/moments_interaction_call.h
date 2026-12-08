@@ -47,7 +47,7 @@ static bool fingerprint_anchors(unsigned action) {
     const uintptr_t entry = action == 1 ? 0x30640f0 : 0x3065ac0;
     const unsigned char* prefix = action == 1 ? like : comment;
     const LONG profile = InterlockedCompareExchange(&core_profile_id, 0, 0);
-    return core_base && (profile == 2 || (profile == 4 && action == 2)) &&
+    return core_base && (profile == 2 || (profile == 4 && (action == 1 || action == 2))) &&
         std::memcmp(reinterpret_cast<const void*>(core_sns_address(core_base, entry)), prefix, 16) == 0 &&
         std::memcmp(reinterpret_cast<const void*>(core_sns_address(core_base, 0x43b1800)), validate, 16) == 0;
 }

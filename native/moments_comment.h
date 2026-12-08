@@ -49,8 +49,14 @@ static void run(Lease* lease) {
         if (lease->cancel || !emoticon_account_matches(lease->app, lease->config.account)) {
             state = CANCELED; __leave;
         }
+        if (lease->config.action == 1) {
+            const auto liked = *(static_cast<const unsigned char*>(item->object) + 0xc2);
+            if (liked > 1) { state = FAILED; __leave; }
+            lease->result.was_liked = liked;
+            if (liked) { state = ALREADY_LIKED; __leave; }
+        }
         if (_InterlockedCompareExchange(&lease->gate, 1, 0) != 0) { state = CANCELED; __leave; }
-        const auto sent = sns_interaction_call::run(&lease->service, item, 2,
+        const auto sent = sns_interaction_call::run(&lease->service, item, lease->config.action,
                                                    lease->config.content, lease->config.sns_id,
                                                    lease->config.reply_comment_id);
         if (sent.attempted) _InterlockedIncrement64(&moments_posts::comments);
@@ -79,13 +85,14 @@ static void run(Lease* lease) {
 static DWORD start(void* parameter) {
     Config cfg{};
     if (!wxbot_sns_interaction::copy_config(parameter, &cfg) ||
-            !wxbot_sns_interaction::validate(&cfg) || cfg.action != 2) return ERROR_INVALID_PARAMETER;
+            !wxbot_sns_interaction::validate(&cfg) ||
+            (cfg.action != 1 && cfg.action != 2)) return ERROR_INVALID_PARAMETER;
     Admission admission;
     if (pending || live_tasks || text_reply_pending()) return ERROR_BUSY;
     const auto core = GetModuleHandleW(L"Weixin.dll");
     if (!core || !core_fingerprint(core) || core_profile_id != 4) return ERROR_NOT_SUPPORTED;
     core_base = reinterpret_cast<uintptr_t>(core);
-    if (!sns_interaction_call::fingerprint_anchors(2)) return ERROR_REVISION_MISMATCH;
+    if (!sns_interaction_call::fingerprint_anchors(cfg.action)) return ERROR_REVISION_MISMATCH;
     auto snapshot = moments_posts::acquire(cfg.account, cfg.sns_id);
     if (!snapshot) return ERROR_NOT_FOUND;
     try {
@@ -131,3 +138,4 @@ extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentPoll(void* p) { re
 extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentCancel(void* p) { return fresh_comment::poll(p, false, true); }
 extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentClose(void* p) { return fresh_comment::poll(p, true, false); }
 extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsReplyCommentCapability(void*) { return 1u; }
+extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsLike42Capability(void*) { return 1u; }

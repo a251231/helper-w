@@ -950,16 +950,19 @@ class NativeTextService(NativeFileHelperService):
 
     def moments_capabilities(self):
         from moments_transport import moments_capabilities
-        from moments_interaction_transport import interaction_capability, comment_capability, reply_comment_capability
+        from moments_interaction_transport import (
+            interaction_capability, comment_capability, reply_comment_capability, like_42_capability)
         with self._calls:
             if not self._owns_bridge or self._stop.is_set() or self._channel is None:
                 return {'supported': False, 'reason': '微信尚未连接'}
             self._check_account(force=True)
             result = moments_capabilities(self.pid, bridge_path=self._dll)
-            result['like_supported'] = (self.wechat_version == '4.1.15.56' and
-                                        result.get('inspect_supported') is True and interaction_capability(self._dll))
-            result['comment_supported'] = (result['like_supported'] or
-                self.wechat_version == '4.2.0.12' and comment_capability(self._dll))
+            legacy_ok = (self.wechat_version == '4.1.15.56' and
+                         result.get('inspect_supported') is True and interaction_capability(self._dll))
+            modern_comment = self.wechat_version == '4.2.0.12' and comment_capability(self._dll)
+            result['like_supported'] = bool(
+                legacy_ok or (modern_comment and like_42_capability(self._dll)))
+            result['comment_supported'] = bool(legacy_ok or modern_comment)
             result['reply_comment_supported'] = bool(
                 result['comment_supported'] and reply_comment_capability(self._dll))
             result['interaction_supported'] = result['like_supported'] or result['comment_supported']

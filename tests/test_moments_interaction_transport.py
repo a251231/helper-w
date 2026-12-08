@@ -100,13 +100,23 @@ class InteractionTransportTests(unittest.TestCase):
             self.assertEqual(self.run_call(), {'status': 'failed', 'phase': 'preflight', 'unload_blocked': False})
         self.assertEqual(self.channel.calls, [])
 
-    def test_42012_like_and_old_dll_are_rejected_before_remote_submission(self):
+    def test_42012_like_succeeds_with_capability_and_rejects_old_dll(self):
+        self.names = transport._COMMENT_NAMES
         self.mocks[1].return_value = SimpleNamespace(version='4.2.0.12')
         self.assertEqual(self.run_call()['status'], 'failed')  # Missing modern exports.
-        with patch.object(transport, 'comment_capability', return_value=True):
-            self.payload.update(action='like', content='')
-            self.assertEqual(self.run_call()['status'], 'failed')
-        self.assertEqual(self.channel.calls, [])
+        modern_exports = {value: i * 0x100 for i, value in enumerate(self.names.values(), 1)}
+        modern_exports[b'WxRetainMomentsRead'] = 0x900
+        self.payload.update(action='like', content='')
+        with patch.dict(EXPORTS, modern_exports, clear=True):
+            # Missing WxMomentsLike42Capability must fail preflight before remote submission.
+            self.assertEqual(self.run_call(), {'status': 'failed', 'phase': 'preflight', 'unload_blocked': False})
+            self.assertEqual(self.channel.calls, [])
+            EXPORTS[b'WxMomentsLike42Capability'] = 0xb00
+            self.assertEqual(self.run_call(), {'status': 'completed', 'unload_blocked': False})
+            self.assertEqual(self.channel.config.action, 1)
+            self.state = 13
+            self.assertEqual(self.run_call(), {'status': 'already_liked', 'unload_blocked': False})
+        self.assertEqual(self.channel.calls[-3:], [self.names[x] for x in ('Start', 'Poll', 'Close')])
 
     def test_42012_timeout_reaper_retains_modern_export_namespace_without_resend(self):
         self.names = transport._COMMENT_NAMES
