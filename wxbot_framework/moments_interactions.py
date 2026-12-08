@@ -24,7 +24,7 @@ def _request_id(value):
 
 
 def _validate(data):
-    if not isinstance(data, dict) or set(data) - {'request_id', 'session_id', 'sns_id', 'action', 'content'}:
+    if not isinstance(data, dict) or set(data) - {'request_id', 'session_id', 'sns_id', 'action', 'content', 'reply_comment_id'}:
         raise PanelError('朋友圈互动请求格式无效')
     request_id = _request_id(data.get('request_id'))
     session = data.get('session_id')
@@ -34,10 +34,17 @@ def _validate(data):
     if not isinstance(sns_id, str) or not _SNS.fullmatch(sns_id) or int(sns_id) > 0xffffffffffffffff:
         raise PanelError('朋友圈 ID 必须是有效的无符号十进制数字字符串')
     action, content = data.get('action'), data.get('content', '')
+    reply_comment_id = data.get('reply_comment_id', '')
+    if reply_comment_id is None:
+        reply_comment_id = ''
+    if not isinstance(reply_comment_id, str):
+        raise PanelError('被回复评论 ID 必须是有效的无符号十进制数字字符串')
     if action not in ('like', 'comment') or not isinstance(content, str) or '\0' in content:
         raise PanelError('朋友圈互动内容或操作无效')
-    if action == 'like' and content:
-        raise PanelError('点赞不能携带评论内容')
+    if action == 'like' and (content or reply_comment_id):
+        raise PanelError('点赞不能携带评论或回复目标')
+    if reply_comment_id and (not _SNS.fullmatch(reply_comment_id) or int(reply_comment_id) > 0xffffffffffffffff):
+        raise PanelError('被回复评论 ID 必须是有效的无符号十进制数字字符串')
     try:
         encoded = content.encode('utf-8')
     except UnicodeEncodeError:
@@ -46,6 +53,8 @@ def _validate(data):
         raise PanelError('评论不能为空，且最多 1023 个 UTF-8 字节')
     payload = {'request_id': request_id, 'session_id': session, 'sns_id': sns_id,
                'action': action, 'content': content}
+    if reply_comment_id:
+        payload['reply_comment_id'] = reply_comment_id
     digest = hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
                                        separators=(',', ':')).encode('utf-8')).hexdigest()
     return payload, digest

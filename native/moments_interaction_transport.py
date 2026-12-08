@@ -15,6 +15,7 @@ else:
 
 _NAMES = {name: ('WxMomentsInteraction' + name).encode() for name in ('Start', 'Poll', 'Cancel', 'Close')}
 _CAPABILITY = b'WxMomentsInteractionCapabilities'
+_REPLY_CAPABILITY = b'WxMomentsReplyCommentCapability'
 _COMMENT_NAMES = {name: ('WxMomentsComment' + name).encode() for name in ('Start', 'Poll', 'Cancel', 'Close')}
 _TERMINAL = {5, 6, 7, 8, 11, 12, 13}
 _PREFLIGHT = {50, 87, 170, 1306}
@@ -23,7 +24,8 @@ _PREFLIGHT = {50, 87, 170, 1306}
 class Config(c.Structure):
     _fields_ = [('base', _BaseConfig), ('account', c.c_char * 128), ('sns_id', c.c_uint64),
                 ('timeout_ms', c.c_uint32), ('flags', c.c_uint32), ('action', c.c_uint32),
-                ('reserved', c.c_uint32), ('content', c.c_char * 1024), ('operation_id', c.c_uint64)]
+                ('reserved', c.c_uint32), ('content', c.c_char * 1024), ('operation_id', c.c_uint64),
+                ('reply_comment_id', c.c_uint64)]
 
 
 class Poll(c.Structure):
@@ -32,7 +34,7 @@ class Poll(c.Structure):
         'was_liked', 'native_status', 'exception')] + [('operation_id', c.c_uint64)]
 
 
-assert c.sizeof(Config) == 2744 and c.sizeof(Poll) == 64
+assert c.sizeof(Config) == 2752 and c.sizeof(Poll) == 64
 
 
 def interaction_capability(bridge_path=TEXT_DLL):
@@ -59,15 +61,34 @@ def comment_capability(bridge_path=TEXT_DLL):
         return False
 
 
+def reply_comment_capability(bridge_path=TEXT_DLL):
+    try:
+        exports, _ = _exports(bridge_path)
+        return _REPLY_CAPABILITY in exports
+    except (OSError, ValueError):
+        return False
+
+
 def _config(pid, account, payload):
     from wxbot_framework.account import validate_account
     account = validate_account(account)
     if type(pid) is not int or not 0 < pid <= 0xffffffff or not isinstance(payload, dict):
         raise ValueError('朋友圈互动目标无效')
     sns_id, action, content = payload.get('sns_id'), payload.get('action'), payload.get('content', '')
+    reply_comment_id = payload.get('reply_comment_id', '')
     if (not isinstance(sns_id, str) or not re.fullmatch(r'[1-9][0-9]{0,19}', sns_id) or
             int(sns_id) > 0xffffffffffffffff or action not in ('like', 'comment')):
         raise ValueError('朋友圈 ID 或互动类型无效')
+    if reply_comment_id is None:
+        reply_comment_id = ''
+    if not isinstance(reply_comment_id, str):
+        raise ValueError('被回复评论 ID 无效')
+    reply_id_int = 0
+    if reply_comment_id:
+        if (action != 'comment' or not re.fullmatch(r'[1-9][0-9]{0,19}', reply_comment_id) or
+                int(reply_comment_id) > 0xffffffffffffffff):
+            raise ValueError('被回复评论 ID 无效')
+        reply_id_int = int(reply_comment_id)
     if not isinstance(content, str) or '\0' in content:
         raise ValueError('评论内容无效')
     encoded = content.encode('utf-8')
@@ -79,6 +100,7 @@ def _config(pid, account, payload):
     cfg.timeout_ms, cfg.action = 30000, 1 if action == 'like' else 2
     cfg.content = encoded
     cfg.operation_id = secrets.randbits(64) or 1
+    cfg.reply_comment_id = reply_id_int
     return cfg
 
 
@@ -142,7 +164,8 @@ def interact_moments(pid, account, payload, *, bridge_path=TEXT_DLL, timeout=90)
     modern = profile.version == '4.2.0.12'
     names = _COMMENT_NAMES if modern else _NAMES
     if (modern and (payload.get('action') != 'comment' or not comment_capability(bridge_path)) or
-            not modern and not interaction_capability(bridge_path)):
+            not modern and not interaction_capability(bridge_path) or
+            cfg.reply_comment_id and not reply_comment_capability(bridge_path)):
         return {'status': 'failed', 'phase': 'preflight', 'unload_blocked': False}
     exports, _ = _exports(bridge_path)
     channel = _Channel(pid)

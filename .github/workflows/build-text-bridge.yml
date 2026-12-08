@@ -1,0 +1,49 @@
+name: Build Text Bridge DLL
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'native/**'
+      - 'tests/native_*.cpp'
+      - 'tests/test_moments_*.py'
+      - 'wxbot_framework/moments_interactions.py'
+      - '.github/workflows/build-text-bridge.yml'
+  workflow_dispatch:
+
+jobs:
+  build-text-bridge:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build text_bridge.dll and run native C++ tests
+        shell: pwsh
+        run: |
+          & .\native\build_bridges.ps1 -Target text
+
+      - name: Setup Python and run moments unit tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Run Python moments tests
+        shell: pwsh
+        env:
+          PYTHONPATH: '.;native'
+        run: |
+          python -m pip install -q pefile
+          python -m unittest discover -s tests -p "test_moments_*.py" -v
+
+      - name: Upload compiled text_bridge.dll
+        uses: actions/upload-artifact@v4
+        with:
+          name: text_bridge_dll
+          path: native/build_text/text_bridge.dll
+          if-no-files-found: error

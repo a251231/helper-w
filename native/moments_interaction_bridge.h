@@ -35,11 +35,13 @@ struct Config {
     uint64_t sns_id;             // caller-supplied: never write to logs
     uint32_t timeout_ms;         // 1000..30000; no native blocking await
     uint32_t flags;              // bit0: optional non-owning TLS diagnostic
-    uint32_t action;             // 0 lookup only, 1 like, 2 plain comment
+    uint32_t action;             // 0 lookup only, 1 like, 2 plain/reply comment
     uint32_t reserved;
     char content[1024];
     uint64_t operation_id;       // unique IPC ownership token, not a WeChat ID
+    uint64_t reply_comment_id;   // optional target comment_id (action == 2 only; 0 = top-level)
 };
+static_assert(sizeof(Config) == 2752, "Unexpected interaction config ABI");
 struct PollResult {
     uint32_t size;               // sizeof(PollResult)
     uint32_t state;              // State enum; no raw pointer, content or ID
@@ -301,7 +303,8 @@ static void found(Lease* lease) {
     }
     set_state(lease, SUBMITTING);
     const auto result = sns_interaction_call::run(&lease->service, &lease->item,
-        lease->config.action, lease->config.content, lease->config.sns_id);
+        lease->config.action, lease->config.content, lease->config.sns_id,
+        lease->config.reply_comment_id);
     _InterlockedExchange(&lease->attempted, result.attempted ? 1 : 0);
     _InterlockedExchange(&lease->native_known, result.native_known ? 1 : 0);
     _InterlockedExchange(&lease->native_value, result.native_value ? 1 : 0);
@@ -371,7 +374,7 @@ static bool validate(const Config* cfg) {
     if (cfg->action == 2) {
         if (!bytes || bytes >= sizeof(cfg->content) ||
             !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, cfg->content, static_cast<int>(bytes), nullptr, 0)) return false;
-    } else if (bytes) return false;
+    } else if (bytes || cfg->reply_comment_id) return false;
     const size_t n = strnlen_s(cfg->account, sizeof(cfg->account));
     return n && n < sizeof(cfg->account) && valid_target(cfg->account) && !std::strchr(cfg->account, '@');
 }

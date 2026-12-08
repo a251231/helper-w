@@ -79,18 +79,48 @@ static bool clean_string(SmallString* value, TestResult* cleanup) {
     return true;
 }
 
+static constexpr size_t kPostCommentsVectorOffset = 0x70;
+static constexpr size_t kCommentIdOffset = 0x08;
+static constexpr size_t kMaxCommentsScan = 10000;
+
+static const SharedMessage* find_reply_comment(const SharedMessage* item, uint64_t reply_comment_id) {
+    if (!item || !item->object || !reply_comment_id) return nullptr;
+    const auto vec = reinterpret_cast<const Vector*>(
+        static_cast<const unsigned char*>(item->object) + kPostCommentsVectorOffset);
+    const auto begin = reinterpret_cast<uintptr_t>(vec->begin);
+    const auto end = reinterpret_cast<uintptr_t>(vec->end);
+    const auto cap = reinterpret_cast<uintptr_t>(vec->capacity);
+    if (!begin || begin > end || end > cap || begin < 0x10000 || cap >= 0x800000000000ULL) return nullptr;
+    const size_t span = end - begin;
+    if (!span || (span % sizeof(SharedMessage)) != 0 || ((cap - begin) % sizeof(SharedMessage)) != 0)
+        return nullptr;
+    const size_t count = span / sizeof(SharedMessage);
+    if (count > kMaxCommentsScan) return nullptr;
+    const auto entries = static_cast<const SharedMessage*>(vec->begin);
+    for (size_t i = 0; i < count; ++i) {
+        const auto& entry = entries[i];
+        if (!entry.object || !entry.control) continue;
+        const auto cid = *reinterpret_cast<const uint64_t*>(
+            static_cast<const unsigned char*>(entry.object) + kCommentIdOffset);
+        if (cid == reply_comment_id) return &entry;
+    }
+    return nullptr;
+}
+
 // `expected` is the already selected 64-bit SNS id; never emit it in logs.
 // The caller must independently check the exact on-disk fingerprint and account.
 static Result run(const SharedMessage* service, const SharedMessage* item,
-                  unsigned action, const char* text, uint64_t expected) {
+                  unsigned action, const char* text, uint64_t expected,
+                  uint64_t reply_comment_id = 0) {
     Result out{};
     out.status = ERROR_INVALID_PARAMETER;
 #if !WXBOT_ENABLE_SNS_INTERACTION
-    (void)service; (void)item; (void)action; (void)text; (void)expected;
+    (void)service; (void)item; (void)action; (void)text; (void)expected; (void)reply_comment_id;
     out.status = ERROR_NOT_SUPPORTED;
     return out;
 #else
-    if (!service || !item || !expected || (action != 1 && action != 2)) return out;
+    if (!service || !item || !expected || (action != 1 && action != 2) ||
+        (action != 2 && reply_comment_id)) return out;
     auto ctx = static_cast<Context*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(Context)));
     if (!ctx) { out.status = ERROR_NOT_ENOUGH_MEMORY; return out; }
     ctx->comment.text.capacity = 15;
@@ -104,6 +134,7 @@ static Result run(const SharedMessage* service, const SharedMessage* item,
             *reinterpret_cast<const uint64_t*>(item->object) != expected) {
             out.status = ERROR_INVALID_DATA; __leave;
         }
+        const SharedMessage* reply_target = nullptr;
         if (action == 2) {
             if (!text) { out.status = ERROR_INVALID_PARAMETER; __leave; }
             const size_t bytes = strnlen_s(text, 1024);
@@ -113,11 +144,29 @@ static Result run(const SharedMessage* service, const SharedMessage* item,
                 !set_native_string(&ctx->comment.text, text)) {
                 out.status = ERROR_INVALID_DATA; __leave;
             }
+            if (reply_comment_id) {
+                reply_target = find_reply_comment(item, reply_comment_id);
+                if (!reply_target) {
+                    out.status = ERROR_NOT_FOUND; __leave;
+                }
+            }
         }
         if (!retain_owned(&ctx->transferred_post, item)) {
             out.status = ERROR_NOT_READY; __leave;
         }
         transferred = true;
+        if (reply_target && !retain_owned(&ctx->transferred_reply, reply_target)) {
+            guarded_release_shared(&ctx->transferred_post, &ctx->cleanup);
+            if (ctx->cleanup.exception) {
+                out.exception = ctx->cleanup.exception;
+                out.status = ERROR_GEN_FAILURE;
+                out.quarantine = true;
+                __leave;
+            }
+            ctx->transferred_post = {};
+            transferred = false;
+            out.status = ERROR_NOT_READY; __leave;
+        }
         // From this point an exception leaves ownership ambiguous.  Keep the
         // complete context, including both pairs and strings, for quarantine.
         out.attempted = true;

@@ -950,7 +950,7 @@ class NativeTextService(NativeFileHelperService):
 
     def moments_capabilities(self):
         from moments_transport import moments_capabilities
-        from moments_interaction_transport import interaction_capability, comment_capability
+        from moments_interaction_transport import interaction_capability, comment_capability, reply_comment_capability
         with self._calls:
             if not self._owns_bridge or self._stop.is_set() or self._channel is None:
                 return {'supported': False, 'reason': '微信尚未连接'}
@@ -960,6 +960,8 @@ class NativeTextService(NativeFileHelperService):
                                         result.get('inspect_supported') is True and interaction_capability(self._dll))
             result['comment_supported'] = (result['like_supported'] or
                 self.wechat_version == '4.2.0.12' and comment_capability(self._dll))
+            result['reply_comment_supported'] = bool(
+                result['comment_supported'] and reply_comment_capability(self._dll))
             result['interaction_supported'] = result['like_supported'] or result['comment_supported']
             return result
 

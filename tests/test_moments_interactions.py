@@ -33,9 +33,13 @@ class ValidationTests(unittest.TestCase):
     def test_ids_and_comment_utf8_validation(self):
         self.assertEqual(_validate(request(sns_id='18446744073709551615', content='中' * 341))[0]['sns_id'],
                          '18446744073709551615')
+        self.assertEqual(_validate(request(reply_comment_id='9002'))[0]['reply_comment_id'], '9002')
+        self.assertNotIn('reply_comment_id', _validate(request(reply_comment_id=''))[0])
         for values in ({'sns_id': '0'}, {'sns_id': '01'}, {'sns_id': '18446744073709551616'},
                        {'sns_id': 42}, {'content': '中' * 342}, {'content': ' '}, {'content': '\ud800'},
                        {'content': 'a\0b'}, {'action': 'like', 'content': 'x'}, {'action': 'bad'},
+                       {'action': 'like', 'content': '', 'reply_comment_id': '9002'},
+                       {'reply_comment_id': '0'}, {'reply_comment_id': 'abc'}, {'reply_comment_id': 9002},
                        {'session_id': 'not valid'}, {'extra': 'x'}):
             with self.subTest(values=values), self.assertRaises(PanelError):
                 _validate(request(**values))

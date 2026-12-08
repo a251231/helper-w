@@ -82,9 +82,23 @@ class InteractionTransportTests(unittest.TestCase):
         self.mocks[1].return_value = SimpleNamespace(version='4.2.0.12')
         modern_exports = {value: i * 0x100 for i, value in enumerate(self.names.values(), 1)}
         modern_exports[b'WxRetainMomentsRead'] = 0x900
+        modern_exports[b'WxMomentsReplyCommentCapability'] = 0xa00
         with patch.dict(EXPORTS, modern_exports, clear=True):
             self.assertEqual(self.run_call(), {'status': 'completed', 'unload_blocked': False})
-        self.assertEqual(self.channel.calls, [self.names[x] for x in ('Start', 'Poll', 'Close')])
+            self.payload['reply_comment_id'] = '9002'
+            self.assertEqual(self.run_call(), {'status': 'completed', 'unload_blocked': False})
+            self.assertEqual(self.channel.config.reply_comment_id, 9002)
+        self.assertEqual(self.channel.calls[-3:], [self.names[x] for x in ('Start', 'Poll', 'Close')])
+
+    def test_reply_comment_id_rejected_when_dll_lacks_reply_capability(self):
+        self.names = transport._COMMENT_NAMES
+        self.mocks[1].return_value = SimpleNamespace(version='4.2.0.12')
+        modern_exports = {value: i * 0x100 for i, value in enumerate(self.names.values(), 1)}
+        modern_exports[b'WxRetainMomentsRead'] = 0x900
+        self.payload['reply_comment_id'] = '9002'
+        with patch.dict(EXPORTS, modern_exports, clear=True):
+            self.assertEqual(self.run_call(), {'status': 'failed', 'phase': 'preflight', 'unload_blocked': False})
+        self.assertEqual(self.channel.calls, [])
 
     def test_42012_like_and_old_dll_are_rejected_before_remote_submission(self):
         self.mocks[1].return_value = SimpleNamespace(version='4.2.0.12')
@@ -173,11 +187,16 @@ class InteractionTransportTests(unittest.TestCase):
     def test_config_validation(self):
         for change in ({'sns_id': 12}, {'sns_id': '0'}, {'sns_id': str(2**64)},
                        {'action': 'unknown'}, {'content': ''}, {'content': ' '},
-                       {'content': '喵' * 342}, {'content': '\0'}, {'content': '\ud800'}):
+                       {'content': '喵' * 342}, {'content': '\0'}, {'content': '\ud800'},
+                       {'reply_comment_id': '0'}, {'reply_comment_id': 'abc'},
+                       {'reply_comment_id': str(2**64)}, {'reply_comment_id': 123},
+                       {'action': 'like', 'content': '', 'reply_comment_id': '9002'}):
             with self.subTest(change=change), self.assertRaises((ValueError, UnicodeError)):
                 transport._config(42, ACCOUNT, self.payload | change)
-        a = transport._config(42, ACCOUNT, self.payload)
+        a = transport._config(42, ACCOUNT, self.payload | {'reply_comment_id': '9002'})
         b = transport._config(42, ACCOUNT, self.payload)
+        self.assertEqual(a.reply_comment_id, 9002)
+        self.assertEqual(b.reply_comment_id, 0)
         self.assertNotEqual(a.operation_id, b.operation_id)
 
     def test_result_cannot_turn_inconsistent_receipt_into_success(self):

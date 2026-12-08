@@ -104,11 +104,55 @@ static void test_uncertain_release_quarantines_without_a_second_decrement() {
     assert(!moments_posts::acquire(account, id));
 }
 
+static void test_reply_comment_lookup_and_retain() {
+    alignas(8) unsigned char post_buf[0x100]{};
+    alignas(8) unsigned char comment_a[0x90]{};
+    alignas(8) unsigned char comment_b[0x90]{};
+    *reinterpret_cast<uint64_t*>(post_buf) = 7777;
+    *reinterpret_cast<uint64_t*>(comment_a + 0x08) = 9001;
+    *reinterpret_cast<uint64_t*>(comment_b + 0x08) = 9002;
+    Control post_ctl{table}, ctl_a{table}, ctl_b{table};
+    SharedMessage entries[2]{{comment_a, &ctl_a}, {comment_b, &ctl_b}};
+    auto* vec = reinterpret_cast<sns_interaction_call::Vector*>(post_buf + 0x70);
+    vec->begin = entries;
+    vec->end = entries + 2;
+    vec->capacity = entries + 2;
+    SharedMessage post{post_buf, &post_ctl};
+
+    const SharedMessage* hit = sns_interaction_call::find_reply_comment(&post, 9002);
+    assert(hit && hit->object == comment_b && hit->control == &ctl_b);
+    assert(!sns_interaction_call::find_reply_comment(&post, 9999));
+    assert(!sns_interaction_call::find_reply_comment(&post, 0));
+
+    SharedMessage retained{};
+    assert(sns_interaction_call::retain_owned(&retained, hit));
+    assert(ctl_b.strong == 2 && retained.object == comment_b);
+    release_shared(retained);
+    assert(ctl_b.strong == 1 && ctl_b.destroyed == 0);
+
+    // Config validation: reply_comment_id allowed for action=2, rejected for action=1
+    wxbot_sns_interaction::Config cfg{};
+    cfg.base.size = sizeof(cfg);
+    cfg.base.pid = GetCurrentProcessId();
+    std::memcpy(cfg.account, account, sizeof(account));
+    cfg.sns_id = 7777;
+    cfg.timeout_ms = 5000;
+    cfg.action = 2;
+    std::memcpy(cfg.content, "hi", 3);
+    cfg.operation_id = 123;
+    cfg.reply_comment_id = 9002;
+    assert(wxbot_sns_interaction::validate(&cfg));
+    cfg.action = 1;
+    cfg.content[0] = '\0';
+    assert(!wxbot_sns_interaction::validate(&cfg));
+}
+
 int main() {
     test_bounded_owned_posts_survive_original_read_and_cache_replacement();
     test_expiry_and_failed_retain();
     test_concurrent_expiry_and_acquisition();
     assert(moments_posts::queries == 0); // Ownership/lookup has no homepage-request path.
+    test_reply_comment_lookup_and_retain();
     test_uncertain_release_quarantines_without_a_second_decrement();
-    std::puts("Moments post cache ownership: passed");
+    std::puts("Moments post cache ownership & reply comment: passed");
 }

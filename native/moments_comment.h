@@ -51,7 +51,8 @@ static void run(Lease* lease) {
         }
         if (_InterlockedCompareExchange(&lease->gate, 1, 0) != 0) { state = CANCELED; __leave; }
         const auto sent = sns_interaction_call::run(&lease->service, item, 2,
-                                                   lease->config.content, lease->config.sns_id);
+                                                   lease->config.content, lease->config.sns_id,
+                                                   lease->config.reply_comment_id);
         if (sent.attempted) _InterlockedIncrement64(&moments_posts::comments);
         lease->result.attempted = sent.attempted;
         lease->result.native_known = sent.native_known;
@@ -129,3 +130,4 @@ extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentStart(void* p) { r
 extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentPoll(void* p) { return fresh_comment::poll(p, false, false); }
 extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentCancel(void* p) { return fresh_comment::poll(p, false, true); }
 extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsCommentClose(void* p) { return fresh_comment::poll(p, true, false); }
+extern "C" __declspec(dllexport) DWORD WINAPI WxMomentsReplyCommentCapability(void*) { return 1u; }
