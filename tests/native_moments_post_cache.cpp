@@ -109,7 +109,10 @@ static void test_reply_comment_lookup_and_retain() {
     alignas(8) unsigned char comment_a[0x90]{};
     alignas(8) unsigned char comment_b[0x90]{};
     *reinterpret_cast<uint64_t*>(post_buf) = 7777;
-    *reinterpret_cast<uint64_t*>(comment_a + 0x08) = 9001;
+    // Comment A uses 32-bit svr_comment_id at +0x00 with non-zero +0x04 aux dword (like WeChat 4.2.0.12)
+    *reinterpret_cast<uint32_t*>(comment_a + 0x00) = 137;
+    *reinterpret_cast<uint32_t*>(comment_a + 0x04) = 134;
+    // Comment B uses 64-bit CommentId2 at +0x08
     *reinterpret_cast<uint64_t*>(comment_b + 0x08) = 9002;
     Control post_ctl{table}, ctl_a{table}, ctl_b{table};
     SharedMessage entries[2]{{comment_a, &ctl_a}, {comment_b, &ctl_b}};
@@ -119,6 +122,8 @@ static void test_reply_comment_lookup_and_retain() {
     vec->capacity = entries + 2;
     SharedMessage post{post_buf, &post_ctl};
 
+    const SharedMessage* hit_a = sns_interaction_call::find_reply_comment(&post, 137);
+    assert(hit_a && hit_a->object == comment_a && hit_a->control == &ctl_a);
     const SharedMessage* hit = sns_interaction_call::find_reply_comment(&post, 9002);
     assert(hit && hit->object == comment_b && hit->control == &ctl_b);
     assert(!sns_interaction_call::find_reply_comment(&post, 9999));

@@ -80,7 +80,8 @@ static bool clean_string(SmallString* value, TestResult* cleanup) {
 }
 
 static constexpr size_t kPostCommentsVectorOffset = 0x70;
-static constexpr size_t kCommentIdOffset = 0x08;
+static constexpr size_t kCommentId32Offset = 0x00;
+static constexpr size_t kCommentId64Offset = 0x08;
 static constexpr size_t kMaxCommentsScan = 10000;
 
 static const SharedMessage* find_reply_comment(const SharedMessage* item, uint64_t reply_comment_id) {
@@ -100,8 +101,10 @@ static const SharedMessage* find_reply_comment(const SharedMessage* item, uint64
     for (size_t i = 0; i < count; ++i) {
         const auto& entry = entries[i];
         if (!entry.object || !entry.control) continue;
-        const auto cid = *reinterpret_cast<const uint64_t*>(
-            static_cast<const unsigned char*>(entry.object) + kCommentIdOffset);
+        const auto base = static_cast<const unsigned char*>(entry.object);
+        const uint64_t cid64 = *reinterpret_cast<const uint64_t*>(base + kCommentId64Offset);
+        const uint64_t cid32 = *reinterpret_cast<const uint32_t*>(base + kCommentId32Offset);
+        const uint64_t cid = cid64 ? cid64 : cid32;
         if (cid == reply_comment_id) return &entry;
     }
     return nullptr;

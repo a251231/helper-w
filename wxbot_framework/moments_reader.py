@@ -200,9 +200,16 @@ def _interactions(memory, item_data, offset, budget, snapshots):
         for position, value, maximum in ((0x10, username, 127), (0x30, nickname, 512),
                                          (0x50, content, 8192)):
             snapshots.append(('interaction_text', obj + position, value, maximum))
-        records.append({'username': username, 'nickname': nickname, 'content': content,
-                        'type': struct.unpack_from('<I', before, 0x74)[0],
-                        'timestamp': created, 'comment_id': str(struct.unpack_from('<Q', before, 8)[0])})
+        comment_id_32 = struct.unpack_from('<I', before, 0)[0]
+        comment_id_64 = struct.unpack_from('<Q', before, 8)[0]
+        reply_id_32 = struct.unpack_from('<I', before, 0x80)[0]
+        reply_id_64 = struct.unpack_from('<Q', before, 0x88)[0]
+        record = {'username': username, 'nickname': nickname, 'content': content,
+                  'type': struct.unpack_from('<I', before, 0x74)[0],
+                  'timestamp': created, 'comment_id': str(comment_id_64 or comment_id_32)}
+        if reply_id_64 or reply_id_32:
+            record['reply_comment_id'] = str(reply_id_64 or reply_id_32)
+        records.append(record)
     return records, total, total > count
 
 

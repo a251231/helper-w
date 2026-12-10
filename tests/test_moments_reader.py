@@ -197,7 +197,22 @@ class ReaderTests(unittest.TestCase):
                                           'comment_id': '18446744073709550002'})
         self.assertEqual(row['comments'][0]['content'], '模拟评论内容，换行\n第二行')
         self.assertEqual(row['comments'][0]['type'], 2)
+        self.assertNotIn('reply_comment_id', row['comments'][0])
         self.assertFalse(row['likes_truncated'])
+
+    def test_32bit_comment_id_and_reply_comment_id_ignore_padding_dwords(self):
+        self.add_interaction(comment=True)
+        # Clear 64-bit comment_id2 (+0x08), set 32-bit comment_id (+0x00) + aux (+0x04),
+        # and set 32-bit reply_comment_id (+0x80) + garbage padding (+0x84).
+        self.memory.put(COMMENT_ITEM, struct.pack('<IIQ', 137, 134, 0))
+        self.memory.put(COMMENT_ITEM + 0x80, struct.pack('<IIQ', 41, 0x69745f74, 0))
+        row = self.run_read()['rows'][0]
+        self.assertEqual(row['comments'][0]['comment_id'], '137')
+        self.assertEqual(row['comments'][0]['reply_comment_id'], '41')
+        # Zero reply_comment_id with non-zero +0x84 padding must not emit reply_comment_id.
+        self.memory.put(COMMENT_ITEM + 0x80, struct.pack('<IIQ', 0, 0x69745f74, 0))
+        row2 = self.run_read()['rows'][0]
+        self.assertNotIn('reply_comment_id', row2['comments'][0])
 
     def test_interaction_list_is_truncated_to_100(self):
         self.add_interaction()
